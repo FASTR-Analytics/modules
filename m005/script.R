@@ -558,8 +558,20 @@ process_survey_data <- function(survey_data, hmis_countries, hmis_iso3 = NULL,
   # 2023 MIS gives the DHS value for 2018-2020, MICS for 2021-2022 and MIS from 2023.
   # (Before 2026 Dec 10 one source was chosen for the whole series: any DHS made every later
   # MICS or other survey ignored for the denominators.)
+  # Mortality rates (nmr, imr) keep the earlier rule: one source for the whole series, DHS if
+  # the country has any, otherwise the next source (usually UN IGME, the standard modelled
+  # source for mortality), using the carried columns. The per-year, surveys-only rule below
+  # is for coverage indicators.
+  mortality_inds <- c("nmr", "imr")
   choose_most_recent <- function(df, ind, all_sources) {
     avg_col <- paste0("avgsurvey_", ind)
+    if (ind %in% mortality_inds) {
+      order <- c("dhs", sort(setdiff(all_sources, c("dhs", "mics"))), "mics")
+      cols  <- paste0(ind, "_", order)
+      cols  <- cols[cols %in% names(df)]
+      df[[avg_col]] <- if (length(cols) == 0) NA_real_ else as.numeric(df[[cols[1]]])
+      return(df)
+    }
     order <- c("dhs", sort(setdiff(obs_sources, c("dhs", "mics"))), "mics")
     cols  <- paste0(ind, "_", order, "_obs")
     cols  <- cols[cols %in% names(df)]   # exact names, so pnc1 never picks up pnc1_mother
