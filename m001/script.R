@@ -11,7 +11,7 @@ PROJECT_DATA_HMIS <- "hmis_ZMB.csv"
 
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
-# Last edit: 2026 Sep 21
+# Last edit: 2026 Dec 10
 # Module: DATA QUALITY ASSESSMENT
 
 # This script is designed to evaluate the reliability of HMIS data by
@@ -443,19 +443,24 @@ dqa_with_consistency <- function(
       total_consistency_pass = if (length(consistency_cols) > 0)
         rowSums(across(all_of(consistency_cols)) == 1L, na.rm = TRUE) else 0L,
 
-      # Divide by AVAILABLE pairs, not total pairs (excludes missing indicators from denominator)
-      # If no pairs available (all denominators = 0), score as 0 (fail - can't verify consistency)
+      # Divide by AVAILABLE pairs, not total pairs (excludes missing indicators from denominator).
+      # When NO pair can be scored for a facility-month (for example when delivery/BCG is the only pair
+      # chosen, since it does not count in the score), consistency is left out of its score: the scores
+      # use completeness and outliers only, as when the module runs without consistency checks.
+      # (Before this fix, such facility-months always scored 0.)
       consistency_score = ifelse(pairs_available > 0,
                                   total_consistency_pass / pairs_available,
-                                  0),
+                                  NA_real_),
 
       # Pass only if ALL available pairs pass
       all_pairs_pass = ifelse(pairs_available > 0 & total_consistency_pass == pairs_available, 1L, 0L),
 
-      dqa_mean = (completeness_outlier_score + consistency_score) / 2,
+      dqa_mean = ifelse(pairs_available > 0,
+                        (completeness_outlier_score + consistency_score) / 2,
+                        completeness_outlier_score),
 
-      # DQA score = 1 only when ALL conditions pass: completeness, outliers, AND consistency
-      dqa_score = ifelse(completeness_outlier_score == 1 & all_pairs_pass == 1, 1L, 0L)
+      # DQA score = 1 only when ALL conditions pass: completeness, outliers, AND consistency (where scoreable)
+      dqa_score = ifelse(completeness_outlier_score == 1 & (pairs_available == 0 | all_pairs_pass == 1), 1L, 0L)
     ) %>%
     select(all_of(geo_cols), facility_id, period_id,
            completeness_outlier_score, consistency_score, dqa_mean, dqa_score)
