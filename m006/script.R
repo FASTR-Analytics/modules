@@ -6,7 +6,7 @@ DENOMINATOR_CHAIN <- "auto"  # Options: "auto", "anc1", "delivery", "bcg", "pent
 
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
-# Last edit: 2026 Jul 30
+# Last edit: 2026 Dec 10
 # Module: COVERAGE ESTIMATES (PART2 - DENOMINATOR SELECTION & SURVEY PROJECTION)
 #-------------------------------------------------------------------------------------------------------------
 
@@ -501,7 +501,9 @@ nat_required_cols <- c(
   "denominator",
   "coverage_original_estimate",
   "coverage_avgsurveyprojection",
-  "coverage_cov"
+  "coverage_cov",
+  "survey_raw_source",        # survey source of coverage_original_estimate (e.g. "dhs", "mics"); NA on non-survey rows
+  "survey_raw_source_detail"  # survey name/year as given in the survey data; NA on non-survey rows
 )
 
 admin2_required_cols <- c(
@@ -512,7 +514,9 @@ admin2_required_cols <- c(
   "denominator",
   "coverage_original_estimate",
   "coverage_avgsurveyprojection",
-  "coverage_cov"
+  "coverage_cov",
+  "survey_raw_source",        # survey source of coverage_original_estimate (e.g. "dhs", "mics"); NA on non-survey rows
+  "survey_raw_source_detail"  # survey name/year as given in the survey data; NA on non-survey rows
 )
 
 admin3_required_cols <- c(
@@ -523,7 +527,9 @@ admin3_required_cols <- c(
   "denominator",
   "coverage_original_estimate",
   "coverage_avgsurveyprojection",
-  "coverage_cov"
+  "coverage_cov",
+  "survey_raw_source",        # survey source of coverage_original_estimate (e.g. "dhs", "mics"); NA on non-survey rows
+  "survey_raw_source_detail"  # survey name/year as given in the survey data; NA on non-survey rows
 )
 
 # ---------------- NATIONAL (no admin_area_2) ----------------
@@ -550,6 +556,8 @@ if (exists("final_national") && is.data.frame(final_national) && nrow(final_nati
     coverage_original_estimate = double(),
     coverage_avgsurveyprojection = double(),
     coverage_cov = double(),
+    survey_raw_source = character(),
+    survey_raw_source_detail = character(),
     stringsAsFactors = FALSE
   )
   write.csv(dummy_nat, "M6_coverage_estimation_national.csv", row.names = FALSE, fileEncoding = "UTF-8")
@@ -574,6 +582,8 @@ if (exists("final_admin2") && is.data.frame(final_admin2) && nrow(final_admin2) 
     coverage_original_estimate = double(),
     coverage_avgsurveyprojection = double(),
     coverage_cov = double(),
+    survey_raw_source = character(),
+    survey_raw_source_detail = character(),
     stringsAsFactors = FALSE
   )
   write.csv(dummy_a2, "M6_coverage_estimation_admin2.csv", row.names = FALSE, fileEncoding = "UTF-8")
@@ -600,6 +610,8 @@ if (exists("final_admin3") && is.data.frame(final_admin3) && nrow(final_admin3) 
     coverage_original_estimate = double(),
     coverage_avgsurveyprojection = double(),
     coverage_cov = double(),
+    survey_raw_source = character(),
+    survey_raw_source_detail = character(),
     stringsAsFactors = FALSE
   )
   write.csv(dummy_a3, "M6_coverage_estimation_admin3.csv", row.names = FALSE, fileEncoding = "UTF-8")
