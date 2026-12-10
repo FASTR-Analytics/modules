@@ -18,7 +18,7 @@ ANALYSIS_LEVEL <- "NATIONAL_PLUS_AA2" # Options: "NATIONAL_ONLY", "NATIONAL_PLUS
 
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
-# Last edit: 2026 Nov 19
+# Last edit: 2026 Dec 10
 # Module: COVERAGE ESTIMATES (PART1 - DENOMINATORS)
 #-------------------------------------------------------------------------------------------------------------
 
@@ -529,34 +529,56 @@ process_survey_data <- function(survey_data, hmis_countries, hmis_iso3 = NULL,
     right_join(grid, by = c(geo_keys, "year")) %>%
     left_join(dhs_last,  by = c(geo_keys, "year")) %>%
     left_join(mics_last, by = c(geo_keys, "year"))
+
+  # Survey values actually observed in each year (not carried), REAL SURVEYS ONLY.
+  # Modelled estimates (WUENIC, UN IGME, UNWPP, or anything labelled survey_type "modeled")
+  # are left out: they exist every year and would otherwise anchor the denominators.
+  # (Matched by name as well as survey_type because older WUENIC rows were mislabelled.)
+  is_modelled <- survey_filtered$source %in% c("wuenic", "un igme", "unwpp") |
+    (if ("survey_type" %in% names(survey_filtered))
+       tolower(coalesce(as.character(survey_filtered$survey_type), "")) == "modeled" else FALSE)
+  survey_obs <- survey_filtered[!is_modelled, , drop = FALSE] %>%
+    filter(year %in% full_years)
+  obs_sources <- unique(survey_obs$source)
+  if (nrow(survey_obs) > 0) {
+    survey_obs_wide <- survey_obs %>%
+      select(all_of(geo_keys), year, indicator_common_id, source, survey_value) %>%
+      pivot_wider(
+        names_from  = c(source, indicator_common_id),
+        values_from = survey_value,
+        names_glue  = "{indicator_common_id}_{source}_obs",
+        values_fn   = mean
+      )
+    survey_wide <- survey_wide %>% left_join(survey_obs_wide, by = c(geo_keys, "year"))
+  }
   
-  # Choose most-recent source per year - priority: DHS > other > MICS
-  # Updated to handle any source, not just DHS and MICS
+  # Choose the survey value per year - priority within a year: DHS > other surveys > MICS.
+  # For each year, only surveys observed THAT year compete; the chosen value is then carried
+  # forward (survey_carried below) until the next survey year. So 2018 DHS, 2021 MICS,
+  # 2023 MIS gives the DHS value for 2018-2020, MICS for 2021-2022 and MIS from 2023.
+  # (Before 2026 Dec 10 one source was chosen for the whole series: any DHS made every later
+  # MICS or other survey ignored for the denominators.)
+  # Mortality rates (nmr, imr) keep the earlier rule: one source for the whole series, DHS if
+  # the country has any, otherwise the next source (usually UN IGME, the standard modelled
+  # source for mortality), using the carried columns. The per-year, surveys-only rule below
+  # is for coverage indicators.
+  mortality_inds <- c("nmr", "imr")
   choose_most_recent <- function(df, ind, all_sources) {
     avg_col <- paste0("avgsurvey_", ind)
-
-    # Find all available columns for this indicator
-    ind_cols <- grep(paste0("^", ind, "_"), names(df), value = TRUE)
-
-    if (length(ind_cols) == 0) {
-      df[[avg_col]] <- NA_real_
+    if (ind %in% mortality_inds) {
+      order <- c("dhs", sort(setdiff(all_sources, c("dhs", "mics"))), "mics")
+      cols  <- paste0(ind, "_", order)
+      cols  <- cols[cols %in% names(df)]
+      df[[avg_col]] <- if (length(cols) == 0) NA_real_ else as.numeric(df[[cols[1]]])
       return(df)
     }
-
-    # Extract sources from column names
-    available_sources <- sub(paste0("^", ind, "_"), "", ind_cols)
-
-    # Priority: DHS first, then other sources (alphabetically), MICS last
-    other_sources <- setdiff(available_sources, c("dhs", "mics"))
-    source_order <- c("dhs", sort(other_sources), "mics")
-    source_order <- source_order[source_order %in% available_sources]
-
-    # Use first available source in priority order
-    if (length(source_order) == 0) {
+    order <- c("dhs", sort(setdiff(obs_sources, c("dhs", "mics"))), "mics")
+    cols  <- paste0(ind, "_", order, "_obs")
+    cols  <- cols[cols %in% names(df)]   # exact names, so pnc1 never picks up pnc1_mother
+    if (length(cols) == 0) {
       df[[avg_col]] <- NA_real_
     } else {
-      best_col <- paste0(ind, "_", source_order[1])
-      df[[avg_col]] <- as.numeric(df[[best_col]])
+      df[[avg_col]] <- do.call(dplyr::coalesce, lapply(cols, function(cn) as.numeric(df[[cn]])))
     }
     df
   }

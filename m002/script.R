@@ -4,7 +4,7 @@ PROJECT_DATA_HMIS <- "hmis_ZMB.csv"
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
 # Module: DATA QUALITY ADJUSTMENT
-# Last edit: 2026 Sep 21
+# Last edit: 2026 Dec 10
 #-------------------------------------------------------------------------------------------------------------
 
 # -------------------------- KEY OUTPUT ----------------------------------------------------------------------
@@ -17,7 +17,7 @@ library(data.table)
 library(zoo)
 library(lubridate)
 
-EXCLUDED_PATTERN <- "death|still_birth"
+EXCLUDED_PATTERN <- "death|still_?birth"  # deaths and stillbirths are never adjusted (matches still_births and stillbirth)
 WINDOW_MONTHS    <- 7   # rolling window width; odd so the centred window is symmetric
 MIN_VALID_MONTHS <- 3   # minimum valid months required inside a window for it to be used
 
