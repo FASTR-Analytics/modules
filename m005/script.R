@@ -377,32 +377,42 @@ process_survey_data <- function(survey_data, hmis_countries, hmis_iso3 = NULL,
     distinct(source) %>%
     pull(source)
 
-  # Priority order: DHS first, then any other source, MICS last (least preferred)
-  # This ensures DHS > other surveys > MICS when multiple exist for same year
-  source_priority <- c("dhs", setdiff(available_sources, c("dhs", "mics")), "mics")
+  # Survey points shown per year (raw values): DHS > MICS > other surveys > modelled estimates.
+  # Modelled estimates (WUENIC, UN IGME, or any row labelled survey_type "modeled") are used
+  # only in a year with no real survey. (Before 2026 Dec 10 the order was DHS > other > MICS,
+  # with WUENIC counted as "other", so WUENIC hid every MICS point.)
+  # This order is for the survey points only; the denominators use the per-year,
+  # real-surveys-only choice further down (choose_most_recent).
+  source_priority <- c("dhs", "mics", setdiff(available_sources, c("dhs", "mics")))
   source_priority <- source_priority[source_priority %in% available_sources]
 
   if (length(source_priority) > 0) {
     message("    Survey sources available: ", paste(source_priority, collapse = ", "),
-            " (priority: DHS > other > MICS)")
+            " (survey points: DHS > MICS > other > modelled)")
   }
 
-  # Aggregate within (geo, year, indicator, source), pick best source per priority
-  raw_pick_long <- survey_filtered %>%
+  survey_pick <- survey_filtered %>%
     filter(source %in% source_priority,
            year >= min_year, year <= max_year) %>%
-    group_by(admin_area_1, admin_area_2, year, indicator_common_id, source) %>%
+    mutate(is_modelled = source %in% c("wuenic", "un igme") |
+             (if ("survey_type" %in% names(.))
+                tolower(coalesce(as.character(survey_type), "")) == "modeled" else FALSE))
+
+  # Aggregate within (geo, year, indicator, source, modelled or not), pick best per priority
+  raw_pick_long <- survey_pick %>%
+    group_by(admin_area_1, admin_area_2, year, indicator_common_id, source, is_modelled) %>%
     summarise(
       survey_value   = mean(survey_value, na.rm = TRUE),
       source_detail  = first(source_detail[!is.na(source_detail)], default = NA_character_),
       .groups = "drop"
     ) %>%
-    # Pick best source based on priority order (DHS > other > MICS)
+    drop_na(survey_value) %>%
+    # Pick best: real surveys before modelled estimates, then DHS > MICS > other
     group_by(admin_area_1, admin_area_2, year, indicator_common_id) %>%
-    arrange(factor(source, levels = source_priority)) %>%
+    arrange(is_modelled, factor(source, levels = source_priority)) %>%
     slice(1) %>%
     ungroup() %>%
-    drop_na(survey_value)
+    select(-is_modelled)
 
   # Add fallback rows for SBA (from delivery) if missing
   if (!"sba" %in% raw_pick_long$indicator_common_id && "delivery" %in% raw_pick_long$indicator_common_id) {
