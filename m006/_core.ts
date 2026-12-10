@@ -30,6 +30,30 @@ export const core: ModuleDefinitionCore = {
       resultsObjectId: "M5_combined_results_admin3.csv",
       moduleId: "m005",
     },
+    {
+      replacementString: "M5_denominators_national.csv",
+      sourceType: "results_object",
+      resultsObjectId: "M5_denominators_national.csv",
+      moduleId: "m005",
+    },
+    {
+      replacementString: "M5_denominators_admin2.csv",
+      sourceType: "results_object",
+      resultsObjectId: "M5_denominators_admin2.csv",
+      moduleId: "m005",
+    },
+    {
+      replacementString: "M5_denominators_admin3.csv",
+      sourceType: "results_object",
+      resultsObjectId: "M5_denominators_admin3.csv",
+      moduleId: "m005",
+    },
+    {
+      replacementString: "M5_selected_denominator_per_indicator.csv",
+      sourceType: "results_object",
+      resultsObjectId: "M5_selected_denominator_per_indicator.csv",
+      moduleId: "m005",
+    },
   ],
   assetsToImport: [],
 };

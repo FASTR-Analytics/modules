@@ -6,7 +6,7 @@ DENOMINATOR_CHAIN <- "auto"  # Options: "auto", "anc1", "delivery", "bcg", "pent
 
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
-# Last edit: 2026 Jul 30
+# Last edit: 2026 Dec 08
 # Module: COVERAGE ESTIMATES (PART2 - DENOMINATOR SELECTION & SURVEY PROJECTION)
 #-------------------------------------------------------------------------------------------------------------
 
@@ -487,6 +487,120 @@ if (RUN_ADMIN3) {
 } else {
   message("Admin3 disabled or no data; skipping ADMIN3 block.")
 }
+
+# ==============================================================================
+# ======================= ZERO-DOSE CHILDREN (PENTA1) ==========================
+# ==============================================================================
+# Zero-dose children = infants who did not receive a first dose of Penta (DTP1).
+# Two estimates per geography and year:
+#   HMIS-based:     share = 1 - HMIS Penta1 coverage (selected denominator)
+#                   count = target infants (selected denominator) - Penta1 doses
+#                   Not computed when HMIS coverage exceeds 100% (denominator too
+#                   small) or when the denominator is itself derived from Penta1
+#                   doses (dpenta1_*, which makes the share equal the survey value).
+#   Survey-anchored: share = 1 - survey Penta1 coverage (survey value in survey
+#                   years, m006 projection in other years)
+#                   count = Penta1 doses / survey coverage - Penta1 doses
+#                   (CD2030 approach: does not depend on the population denominator)
+ZERO_DOSE_INDICATOR <- "penta1"
+
+read_csv_if_exists <- function(path) {
+  if (!file.exists(path)) return(data.frame())
+  read.csv(path, fileEncoding = "UTF-8")
+}
+
+denominators_national <- read_csv_if_exists("M5_denominators_national.csv")
+denominators_admin2   <- read_csv_if_exists("M5_denominators_admin2.csv")
+denominators_admin3   <- read_csv_if_exists("M5_denominators_admin3.csv")
+selected_denominators <- read_csv_if_exists("M5_selected_denominator_per_indicator.csv")
+
+zero_dose_cols <- c(
+  "year", "denominator", "target_infants", "penta1_doses",
+  "coverage_cov", "coverage_survey_based",
+  "zero_dose_share_hmis", "zero_dose_count_hmis",
+  "zero_dose_share_survey", "zero_dose_count_survey"
+)
+
+compute_zero_dose <- function(final_df, denoms_df, level) {
+  geo_cols <- switch(level,
+    national = "admin_area_1",
+    admin2   = c("admin_area_1", "admin_area_2"),
+    admin3   = c("admin_area_1", "admin_area_3")
+  )
+  out_cols <- c(geo_cols, zero_dose_cols)
+
+  if (is.null(final_df) || nrow(final_df) == 0 || nrow(denoms_df) == 0 ||
+      !ZERO_DOSE_INDICATOR %in% final_df$indicator_common_id) {
+    return(NULL)
+  }
+
+  # In "auto" mode m006 rows carry denominator = "best"; M5 records which one that is
+  selected_col <- paste0("denominator_", level)
+  selected_name <- NA_character_
+  if (nrow(selected_denominators) > 0 && selected_col %in% names(selected_denominators)) {
+    hit <- selected_denominators[selected_denominators$indicator_common_id == ZERO_DOSE_INDICATOR, selected_col]
+    if (length(hit) > 0) selected_name <- as.character(hit[1])
+  }
+
+  denoms_slim <- denoms_df %>%
+    select(all_of(geo_cols), year, denominator_used = denominator, target_infants = value) %>%
+    mutate(year = as.integer(year)) %>%
+    distinct(across(all_of(c(geo_cols, "year", "denominator_used"))), .keep_all = TRUE)
+
+  final_df %>%
+    filter(indicator_common_id == ZERO_DOSE_INDICATOR) %>%
+    mutate(
+      year = as.integer(year),
+      denominator_used = if_else(denominator == "best", selected_name, denominator)
+    ) %>%
+    left_join(denoms_slim, by = c(geo_cols, "year", "denominator_used")) %>%
+    mutate(
+      circular_denominator = startsWith(coalesce(denominator_used, ""), "dpenta1_"),
+      penta1_doses = coverage_cov * target_infants,
+      coverage_survey_based = coalesce(coverage_original_estimate, coverage_avgsurveyprojection),
+
+      zero_dose_share_hmis = if_else(
+        !circular_denominator & !is.na(coverage_cov) & coverage_cov <= 1,
+        1 - coverage_cov, NA_real_
+      ),
+      zero_dose_count_hmis = zero_dose_share_hmis * target_infants,
+
+      zero_dose_share_survey = if_else(
+        !is.na(coverage_survey_based) & coverage_survey_based > 0 & coverage_survey_based <= 1,
+        1 - coverage_survey_based, NA_real_
+      ),
+      zero_dose_count_survey = if_else(
+        !is.na(zero_dose_share_survey),
+        penta1_doses / coverage_survey_based - penta1_doses, NA_real_
+      )
+    ) %>%
+    filter(!is.na(penta1_doses)) %>%   # years with HMIS data only
+    mutate(denominator = denominator_used) %>%
+    select(all_of(out_cols)) %>%
+    arrange(across(all_of(c(geo_cols, "year"))))
+}
+
+message("Computing zero-dose estimates (", ZERO_DOSE_INDICATOR, ")...")
+zero_dose_national <- if (exists("final_national")) compute_zero_dose(final_national, denominators_national, "national") else NULL
+zero_dose_admin2   <- if (exists("final_admin2"))   compute_zero_dose(final_admin2,   denominators_admin2,   "admin2")   else NULL
+zero_dose_admin3   <- if (exists("final_admin3"))   compute_zero_dose(final_admin3,   denominators_admin3,   "admin3")   else NULL
+
+write_zero_dose <- function(df, geo_cols, path) {
+  if (is.null(df) || nrow(df) == 0) {
+    df <- as.data.frame(setNames(
+      replicate(length(geo_cols) + length(zero_dose_cols), character(), simplify = FALSE),
+      c(geo_cols, zero_dose_cols)
+    ))
+    message("✓ No zero-dose results - saved empty ", path)
+  } else {
+    message("✓ Saved ", path, ": ", nrow(df), " rows")
+  }
+  write.csv(df, path, row.names = FALSE, fileEncoding = "UTF-8")
+}
+
+write_zero_dose(zero_dose_national, "admin_area_1", "M6_zero_dose_national.csv")
+write_zero_dose(zero_dose_admin2, c("admin_area_1", "admin_area_2"), "M6_zero_dose_admin2.csv")
+write_zero_dose(zero_dose_admin3, c("admin_area_1", "admin_area_3"), "M6_zero_dose_admin3.csv")
 
 # ==============================================================================
 # ============================ SAVE CSV OUTPUTS ================================
