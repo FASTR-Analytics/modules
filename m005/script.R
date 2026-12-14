@@ -275,6 +275,17 @@ process_hmis_adjusted_volume <- function(adjusted_volume_data, count_col = SELEC
   missing <- setdiff(expected_indicators, unique(adjusted_volume$indicator_common_id))
   if (length(missing) > 0) {
     warning("The following indicators are not available in the HMIS data: ", paste(missing, collapse = ", "))
+    # Point out HMIS ids that differ from a missing one only by case or punctuation
+    # (e.g. OPV1, opv_1, vitamin_a): the module reads ids by exact name, so these are not used
+    norm_id <- function(x) gsub("[^a-z0-9]", "", tolower(x))
+    present <- unique(adjusted_volume$indicator_common_id)
+    for (m in missing) {
+      similar <- present[norm_id(present) == norm_id(m)]
+      if (length(similar) > 0) {
+        message("  ! '", m, "' not found, but the HMIS data has ", paste0("'", similar, "'", collapse = ", "),
+                ". Rename it to '", m, "' in the indicator manager for it to be used.")
+      }
+    }
   }
 
   hmis_countries <- unique(adjusted_volume$admin_area_1)
