@@ -18,7 +18,7 @@ ANALYSIS_LEVEL <- "NATIONAL_PLUS_AA2" # Options: "NATIONAL_ONLY", "NATIONAL_PLUS
 
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
-# Last edit: 2026 Dec 10
+# Last edit: 2026 Dec 14
 # Module: COVERAGE ESTIMATES (PART1 - DENOMINATORS)
 #-------------------------------------------------------------------------------------------------------------
 
@@ -2271,6 +2271,17 @@ if (exists("admin3_combined_results") && is.data.frame(admin3_combined_results) 
 if (exists("best_denom_summary") && is.data.frame(best_denom_summary) && nrow(best_denom_summary) > 0) {
   write.csv(best_denom_summary %>% select(-any_of("iso3_code")), "M5_selected_denominator_per_indicator.csv", row.names = FALSE, fileEncoding = "UTF-8")
   message("✓ Saved denominator summary: M5_selected_denominator_per_indicator.csv")
+  # Print the selected ("best") denominator per indicator so users can see it in the run log
+  log_tbl <- best_denom_summary %>% select(-any_of("iso3_code"))
+  level_cols <- setdiff(names(log_tbl), "indicator_common_id")
+  message("Selected denominator per indicator (", paste(sub("^denominator_", "", level_cols), collapse = " | "), "):")
+  for (i in seq_len(nrow(log_tbl))) {
+    vals <- vapply(level_cols, function(col) {
+      v <- as.character(log_tbl[[col]][i])
+      if (is.na(v) || v == "") "-" else v
+    }, character(1))
+    message("  ", sprintf("%-14s", log_tbl$indicator_common_id[i]), paste(vals, collapse = " | "))
+  }
 } else {
   dummy <- data.frame(
     indicator_common_id = character(),
