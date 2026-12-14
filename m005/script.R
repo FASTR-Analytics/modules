@@ -2123,6 +2123,22 @@ message("=======================================================================
 message("✓ Step 6/7: Saving coverage analysis results")
 
 message("  → Saving denominators results...")
+# UN WPP denominators (dwpp_*) come with every year of the UN series, back to
+# 1990. Years before 2016 are of no use next to the HMIS data, so the
+# denominator outputs start in 2016.
+DENOMINATOR_FIRST_YEAR <- 2016
+keep_recent_years <- function(df) {
+  if (!is.data.frame(df) || !"year" %in% names(df)) return(df)
+  dropped <- sum(df$year < DENOMINATOR_FIRST_YEAR, na.rm = TRUE)
+  if (dropped > 0) {
+    message("  → Dropped ", dropped, " denominator rows from before ", DENOMINATOR_FIRST_YEAR)
+  }
+  df[is.na(df$year) | df$year >= DENOMINATOR_FIRST_YEAR, , drop = FALSE]
+}
+if (exists("denominators_national_results")) denominators_national_results <- keep_recent_years(denominators_national_results)
+if (exists("denominators_admin2_results"))   denominators_admin2_results   <- keep_recent_years(denominators_admin2_results)
+if (exists("denominators_admin3_results"))   denominators_admin3_results   <- keep_recent_years(denominators_admin3_results)
+
 # National
 if (exists("denominators_national_results") && is.data.frame(denominators_national_results) && nrow(denominators_national_results) > 0) {
   # Remove admin_area_2 and denominator_label, add prefixes to indicator values
