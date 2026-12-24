@@ -18,7 +18,7 @@ ANALYSIS_LEVEL <- "NATIONAL_PLUS_AA2" # Options: "NATIONAL_ONLY", "NATIONAL_PLUS
 
 #-------------------------------------------------------------------------------------------------------------
 # CB - R code FASTR PROJECT
-# Last edit: 2026 Dec 14
+# Last edit: 2026 Dec 23
 # Module: COVERAGE ESTIMATES (PART1 - DENOMINATORS)
 #-------------------------------------------------------------------------------------------------------------
 
@@ -205,6 +205,7 @@ coverage_params <- list(
     "opv3",
     "pnc1",
     "pnc1_mother",
+    "pnc1_newborn",
     "nmr",
     "imr",
     "vitaminA",
@@ -230,6 +231,7 @@ survey_vars <- c(
   "avgsurvey_opv3",
   "avgsurvey_pnc1",
   "avgsurvey_pnc1_mother",
+  "avgsurvey_pnc1_newborn",
   "avgsurvey_nmr",
   "avgsurvey_imr",
   "postnmr",
@@ -244,12 +246,13 @@ process_hmis_adjusted_volume <- function(adjusted_volume_data, count_col = SELEC
   expected_indicators <- c(
     # Core RMNCH indicators
     "anc1", "anc4", "delivery", "sba", "bcg", "penta1", "penta3", "nmr", "imr",
-    "measles1", "measles2", "rota1", "rota2", "opv1", "opv2", "opv3", "pnc1", "pnc1_mother",
+    "measles1", "measles2", "rota1", "rota2", "opv1", "opv2", "opv3", "pnc1", "pnc1_mother", "pnc1_newborn",
     "vitaminA", "fully_immunized"
   )
 
-  # Keep pnc1 and pnc1_mother as-is in HMIS data
-  # Survey duplication logic will ensure both indicators exist in survey reference data
+  # Keep pnc1, pnc1_mother and pnc1_newborn as-is in HMIS data
+  # (pnc1 = first postnatal visit where mothers and newborns are not reported apart).
+  # Survey reference values are set in process_survey_data().
   
   
   has_admin2 <- "admin_area_2" %in% names(adjusted_volume_data)
@@ -354,7 +357,16 @@ process_survey_data <- function(survey_data, hmis_countries, hmis_iso3 = NULL,
       )
     )
 
-  # Keep pnc1 and pnc1_mother as-is - duplication logic will handle creating both versions
+  # PNC: surveys report the mother's (pnc1_mother) and the newborn's (pnc1_newborn)
+  # postnatal check within 2 days of birth. HMIS pnc1, where mothers and newborns are
+  # not reported apart, is compared with the mother's value. Older survey files carry
+  # the mother's value as pnc1; the fallbacks below copy it to pnc1_mother.
+  if (!"pnc1" %in% survey_data$indicator_common_id && "pnc1_mother" %in% survey_data$indicator_common_id) {
+    survey_data <- bind_rows(
+      survey_data,
+      survey_data %>% filter(indicator_common_id == "pnc1_mother") %>% mutate(indicator_common_id = "pnc1")
+    )
+  }
   
   # national vs subnational
   is_national <- all(survey_data$admin_area_2 == "NATIONAL", na.rm = TRUE)
@@ -362,7 +374,7 @@ process_survey_data <- function(survey_data, hmis_countries, hmis_iso3 = NULL,
   indicators <- c(
     "anc1","anc4","delivery","sba","bcg","penta1","penta3",
     "measles1","measles2","rota1","rota2","opv1","opv2","opv3",
-    "pnc1","pnc1_mother","nmr","imr",
+    "pnc1","pnc1_mother","pnc1_newborn","nmr","imr",
     "vitaminA","fully_immunized"
   )
   
@@ -669,8 +681,8 @@ process_survey_data <- function(survey_data, hmis_countries, hmis_iso3 = NULL,
     raw_pick_long     <- raw_pick_long     %>% mutate(iso3_code = hmis_iso3[1])
   }
 
-  # Always duplicate pnc1carry → pnc1_mothercarry (survey only has pnc1)
-  if ("pnc1carry" %in% names(survey_carried)) {
+  # Older survey files carry the mother's PNC value only as pnc1: copy it to pnc1_mother
+  if ("pnc1carry" %in% names(survey_carried) && !"pnc1_mothercarry" %in% names(survey_carried)) {
     survey_carried$pnc1_mothercarry <- survey_carried$pnc1carry
   }
 
@@ -794,6 +806,7 @@ calculate_denominators <- function(hmis_data, survey_data, population_data = NUL
     livebirth = c("countlivebirth", "livebirthcarry"),
     pnc1_mother = c("countpnc1_mother", "pnc1_mothercarry"),
     pnc1 = c("countpnc1", "pnc1carry"),
+    pnc1_newborn = c("countpnc1_newborn", "pnc1_newborncarry"),
     nmr = c("countnmr", "nmrcarry"),
     vitaminA = c("countvitaminA", "vitaminAcarry"),
     fully_immunized = c("countfully_immunized", "fully_immunizedcarry")
@@ -1211,7 +1224,7 @@ calculate_coverage <- function(denominators_data, numerators_data) {
   target_indicator_map <- tibble::tribble(
     ~target_population, ~indicators,
     "pregnancy", c("anc1", "anc4"),
-    "livebirth", c("delivery", "sba", "bcg", "pnc1_mother", "pnc1"),
+    "livebirth", c("delivery", "sba", "bcg", "pnc1_mother", "pnc1", "pnc1_newborn"),
     "dpt",       c("penta1", "penta2", "penta3", "opv1", "opv2", "opv3",
                    "pcv1", "pcv2", "pcv3", "rota1", "rota2", "ipv1", "ipv2"),
     "measles1",  c("measles1"),
